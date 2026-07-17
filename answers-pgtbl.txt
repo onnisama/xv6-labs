@@ -1,0 +1,33 @@
+Which other xv6 system call(s) could be made faster using this shared page? Explain how.
+
+uptime() could use a similar read-only shared page. The kernel would update a
+tick counter in the page whenever the timer interrupt advances it, and users
+would read it directly. The update must be made atomic (or protected by a
+sequence protocol) so that a user never observes a torn multi-word value.
+
+Explain the output of vmprint in terms of Fig 3-4 from the text.
+
+The output is a depth-first traversal of the three Sv39 page-table levels.
+Each " .." is one level below the root. A valid non-leaf PTE points to the
+next page-table page; a leaf PTE has one or more of R, W, and X set and maps a
+physical page.
+
+What does page 0 contain?
+
+Virtual page 0 contains the user program's text, data, and bss. Its leaf PTE
+has PTE_U set, so user mode can access it.
+
+What is in page 2?
+
+Virtual page 2 is the user stack page. Page 1 is the unmapped-for-user guard
+page immediately below that stack.
+
+When running in user mode, could the process read/write the memory mapped by page 1?
+
+No. Page 1's PTE has PTE_U cleared by uvmclear(), so a user-mode access faults
+even though the physical page is still mapped for kernel use.
+
+What does the third to last page contain?
+
+The third-to-last page is USYSCALL. It is a user-readable, kernel-written
+shared page that contains struct usyscall, currently including the process ID.

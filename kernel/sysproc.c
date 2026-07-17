@@ -77,10 +77,33 @@ sys_sleep(void)
 
 
 #ifdef LAB_PGTBL
-int
+uint64
 sys_pgaccess(void)
 {
-  // lab pgtbl: your code here.
+  uint64 base;
+  uint64 maskaddr;
+  pte_t *pte;
+  uint mask = 0;
+  int len;
+
+  if(argaddr(0, &base) < 0 || argint(1, &len) < 0 ||
+     argaddr(2, &maskaddr) < 0)
+    return -1;
+  if(len < 0 || len > 32)
+    return -1;
+
+  for(int i = 0; i < len; i++){
+    pte = walk(myproc()->pagetable, base + i * PGSIZE, 0);
+    if(pte == 0 || (*pte & PTE_V) == 0)
+      return -1;
+    if(*pte & PTE_A){
+      mask |= 1 << i;
+      *pte &= ~PTE_A;
+    }
+  }
+  sfence_vma();
+  if(copyout(myproc()->pagetable, maskaddr, (char *)&mask, sizeof(mask)) < 0)
+    return -1;
   return 0;
 }
 #endif
