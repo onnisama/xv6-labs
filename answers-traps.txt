@@ -1,0 +1,35 @@
+Which registers contain arguments to functions? Which register holds 13 in main's call to printf?
+
+RISC-V passes the first eight integer/pointer arguments in a0 through a7. In
+main, a0 holds the format-string address, a1 holds 12, and a2 holds 13.
+
+Where is the call to f in main? Where is the call to g?
+
+There is no call instruction to either f or g in main. The compiler inlined
+both functions and directly loaded 12 as the first integer printed.
+
+At what address is printf located?
+
+printf is at 0x0000000000000626 in user/call.asm.
+
+What value is in ra just after the jalr to printf in main?
+
+The jalr is at 0x34, so ra is the address of the following instruction,
+0x38.
+
+What is the output of: unsigned int i = 0x00646c72; printf("H%x Wo%s", 57616, &i)?
+
+The output is HE110 World. 57616 is E110 in hexadecimal. RISC-V is
+little-endian, so the bytes of i in memory are 72 6c 64 00, which form "rld".
+
+For big-endian RISC-V, what value of i yields the same output? Must 57616 change?
+
+Set i to 0x726c6400 so its big-endian memory byte order is 72 6c 64 00. The
+integer 57616 does not need to change because its numerical value, not its
+memory byte order, is passed to printf.
+
+What is printed after y= in printf("x=%d y=%d", 3), and why?
+
+An unspecified garbage value is printed. printf interprets a second variadic
+integer argument even though none was supplied, so it reads whatever value is
+next in the argument-save/register state; this is undefined behavior.

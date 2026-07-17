@@ -73,6 +73,16 @@ usertrap(void)
     p->killed = 1;
   }
 
+  if(which_dev == 2 && p->alarm_interval > 0 && !p->alarm_active){
+    p->alarm_ticks++;
+    if(p->alarm_ticks == p->alarm_interval){
+      p->alarm_ticks = 0;
+      p->alarm_active = 1;
+      memmove(&p->alarm_tf, p->trapframe, sizeof(*p->trapframe));
+      p->trapframe->epc = p->alarm_handler;
+    }
+  }
+
   if(p->killed)
     exit(-1);
 
@@ -217,4 +227,3 @@ devintr()
     return 0;
   }
 }
-
