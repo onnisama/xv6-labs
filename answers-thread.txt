@@ -1,0 +1,9 @@
+With two threads, both can hash different keys to the same bucket and read the
+same old value of table[i]. Each then allocates an entry whose next pointer is
+that old head. If thread A stores its new entry in table[i] and thread B stores
+its new entry afterwards, B overwrites A's update. A's entry is no longer
+reachable from the bucket, so a later get reports A's key as missing.
+
+Using one mutex per bucket makes the traversal and head update in put() atomic
+for entries in that bucket, while puts to different buckets still run in
+parallel.
