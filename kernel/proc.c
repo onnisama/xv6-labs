@@ -3,6 +3,10 @@
 #include "memlayout.h"
 #include "riscv.h"
 #include "spinlock.h"
+#include "fs.h"
+#include "sleeplock.h"
+#include "file.h"
+#include "fcntl.h"
 #include "proc.h"
 #include "defs.h"
 
@@ -156,6 +160,7 @@ freeproc(struct proc *p)
   if(p->pagetable)
     proc_freepagetable(p->pagetable, p->sz);
   p->pagetable = 0;
+  memset(p->vmas, 0, sizeof(p->vmas));
   p->sz = 0;
   p->pid = 0;
   p->parent = 0;
@@ -289,6 +294,13 @@ fork(void)
   }
   np->sz = p->sz;
 
+  // Mmap pages are populated lazily in the child after a page fault.
+  // Keep a separate reference to every mapped file.
+  memmove(np->vmas, p->vmas, sizeof(p->vmas));
+  for(i = 0; i < NVMA; i++)
+    if(np->vmas[i].file)
+      filedup(np->vmas[i].file);
+
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
 
@@ -344,6 +356,11 @@ exit(int status)
   if(p == initproc)
     panic("init exiting");
 
+  // Drop mmap mappings while their file references are still available.
+  for(int i = 0; i < NVMA; i++)
+    if(p->vmas[i].file)
+      mmap_unmap(p, p->vmas[i].addr, p->vmas[i].length);
+
   // Close all open files.
   for(int fd = 0; fd < NOFILE; fd++){
     if(p->ofile[fd]){
@@ -376,6 +393,90 @@ exit(int status)
   // Jump into the scheduler, never to return.
   sched();
   panic("zombie exit");
+}
+
+// Allocate and fill one page of a file-backed VMA after a user page fault.
+int
+mmap_fault(struct proc *p, uint64 va)
+{
+  struct vma *v = 0;
+  uint64 page = PGROUNDDOWN(va);
+  char *mem;
+  int perm = PTE_U;
+
+  for(int i = 0; i < NVMA; i++){
+    if(p->vmas[i].file && page >= p->vmas[i].addr &&
+       page < p->vmas[i].addr + p->vmas[i].length){
+      v = &p->vmas[i];
+      break;
+    }
+  }
+  if(v == 0 || (mem = kalloc()) == 0)
+    return -1;
+
+  memset(mem, 0, PGSIZE);
+  ilock(v->file->ip);
+  readi(v->file->ip, 0, (uint64)mem,
+        v->offset + page - v->addr, PGSIZE);
+  iunlock(v->file->ip);
+
+  if(v->prot & PROT_READ)
+    perm |= PTE_R;
+  if(v->prot & PROT_WRITE)
+    perm |= PTE_W;
+  if(mappages(p->pagetable, page, PGSIZE, (uint64)mem, perm) < 0){
+    kfree(mem);
+    return -1;
+  }
+  return 0;
+}
+
+// Remove a VMA range. The lab only requires unmapping a prefix, suffix, or
+// the whole VMA; callers have already checked that the range has that form.
+int
+mmap_unmap(struct proc *p, uint64 addr, uint64 length)
+{
+  struct vma *v = 0;
+  uint64 pa;
+
+  if(length == 0 || addr + length < addr)
+    return -1;
+  length = PGROUNDUP(length);
+  for(int i = 0; i < NVMA; i++){
+    if(p->vmas[i].file && addr >= p->vmas[i].addr &&
+       addr + length <= p->vmas[i].addr + p->vmas[i].length){
+      v = &p->vmas[i];
+      break;
+    }
+  }
+  if(v == 0 || (addr != v->addr && addr + length != v->addr + v->length))
+    return -1;
+
+  for(uint64 a = addr; a < addr + length; a += PGSIZE){
+    pa = walkaddr(p->pagetable, a);
+    if(pa == 0)
+      continue;
+    if((v->flags & MAP_SHARED) && (v->prot & PROT_WRITE)){
+      begin_op();
+      ilock(v->file->ip);
+      writei(v->file->ip, 0, pa, v->offset + a - v->addr, PGSIZE);
+      iunlock(v->file->ip);
+      end_op();
+    }
+    uvmunmap(p->pagetable, a, 1, 1);
+  }
+
+  if(addr == v->addr && length == v->length){
+    fileclose(v->file);
+    memset(v, 0, sizeof(*v));
+  } else if(addr == v->addr){
+    v->addr += length;
+    v->offset += length;
+    v->length -= length;
+  } else {
+    v->length -= length;
+  }
+  return 0;
 }
 
 // Wait for a child process to exit and return its pid.

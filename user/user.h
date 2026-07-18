@@ -9,6 +9,8 @@ int pipe(int*);
 int write(int, const void*, int);
 int read(int, void*, int);
 int close(int);
+void* mmap(void*, uint64, int, int, int, uint64);
+int munmap(void*, uint64);
 int kill(int);
 int exec(char*, char**);
 int open(const char*, int);

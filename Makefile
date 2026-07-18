@@ -213,6 +213,11 @@ UPROGS += \
 	$U/_cowtest
 endif
 
+ifeq ($(LAB),mmap)
+UPROGS += \
+	$U/_mmaptest
+endif
+
 ifeq ($(LAB),thread)
 UPROGS += \
 	$U/_uthread

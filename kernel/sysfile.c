@@ -6,6 +6,7 @@
 
 #include "types.h"
 #include "riscv.h"
+#include "memlayout.h"
 #include "defs.h"
 #include "param.h"
 #include "stat.h"
@@ -50,6 +51,57 @@ fdalloc(struct file *f)
     }
   }
   return -1;
+}
+
+uint64
+sys_mmap(void)
+{
+  uint64 addr, length, offset, top;
+  int prot, flags, fd;
+  struct file *f;
+  struct proc *p = myproc();
+  struct vma *v = 0;
+
+  if(argaddr(0, &addr) < 0 || argaddr(1, &length) < 0 ||
+     argint(2, &prot) < 0 || argint(3, &flags) < 0 ||
+     argfd(4, &fd, &f) < 0 || argaddr(5, &offset) < 0)
+    return -1;
+  if(addr != 0 || offset != 0 || length == 0 ||
+     f->type != FD_INODE || !f->readable ||
+     (flags != MAP_SHARED && flags != MAP_PRIVATE) ||
+     (prot & ~(PROT_READ | PROT_WRITE)) || prot == PROT_NONE ||
+     ((flags & MAP_SHARED) && (prot & PROT_WRITE) && !f->writable))
+    return -1;
+
+  length = PGROUNDUP(length);
+  top = TRAPFRAME;
+  for(int i = 0; i < NVMA; i++){
+    if(p->vmas[i].file && p->vmas[i].addr < top)
+      top = p->vmas[i].addr;
+    if(v == 0 && p->vmas[i].file == 0)
+      v = &p->vmas[i];
+  }
+  if(v == 0 || top < length || top - length < p->sz)
+    return -1;
+
+  v->addr = top - length;
+  v->length = length;
+  v->offset = offset;
+  v->prot = prot;
+  v->flags = flags;
+  v->file = filedup(f);
+  return v->addr;
+}
+
+uint64
+sys_munmap(void)
+{
+  uint64 addr, length;
+
+  if(argaddr(0, &addr) < 0 || argaddr(1, &length) < 0 ||
+     addr % PGSIZE != 0)
+    return -1;
+  return mmap_unmap(myproc(), addr, length);
 }
 
 uint64
